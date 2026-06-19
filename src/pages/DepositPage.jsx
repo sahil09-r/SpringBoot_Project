@@ -1,0 +1,145 @@
+import { useState, useEffect } from 'react'
+import { ArrowDownCircle, DollarSign, CheckCircle } from 'lucide-react'
+import { accountService }     from '../services/accountService'
+import { transactionService } from '../services/transactionService'
+import { formatCurrency, extractList } from '../utils/formatters'
+import { getErrorMessage } from '../utils/errorHandler'
+import Card, { CardHeader } from '../components/ui/Card'
+import Button  from '../components/ui/Button'
+import Input   from '../components/ui/Input'
+import Select  from '../components/ui/Select'
+import LoadingSpinner from '../components/ui/LoadingSpinner'
+import toast from 'react-hot-toast'
+
+const QUICK_AMOUNTS = [100, 250, 500, 1000, 2500, 5000]
+
+const DepositPage = () => {
+  const [accounts, setAccounts] = useState([])
+  const [form, setForm]         = useState({ accountId: '', amount: '' })
+  const [loading, setLoading]   = useState(false)
+  const [fetching, setFetching] = useState(true)
+  const [success, setSuccess]   = useState(null)
+
+  useEffect(() => {
+    accountService.getAll()
+      .then((res) => setAccounts(extractList(res)))
+      .finally(() => setFetching(false))
+  }, [])
+
+  const selectedAccount = accounts.find((a) => String(a.id) === String(form.accountId))
+
+  const handleSubmit = async (e) => {
+    e.preventDefault()
+    if (!form.accountId) return toast.error('Please select an account')
+    if (!form.amount || parseFloat(form.amount) <= 0) return toast.error('Enter a valid amount')
+    setLoading(true)
+    try {
+      const res = await transactionService.deposit({
+        accountId: parseInt(form.accountId),
+        amount:    parseFloat(form.amount),
+      })
+      const data = res?.data?.data || res?.data
+      toast.success(`Deposited ${formatCurrency(form.amount)} successfully!`)
+      setSuccess({ amount: form.amount, account: selectedAccount })
+      setForm({ accountId: '', amount: '' })
+    } catch (err) {
+      toast.error(getErrorMessage(err))
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  if (fetching) return <div className="flex items-center justify-center h-48"><LoadingSpinner size="lg" /></div>
+
+  return (
+    <div className="max-w-xl mx-auto space-y-5 animate-fade-in">
+      {success && (
+        <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 flex items-start gap-3">
+          <CheckCircle size={18} className="text-emerald-500 mt-0.5 shrink-0" />
+          <div>
+            <p className="text-sm font-semibold text-emerald-800">Deposit Successful!</p>
+            <p className="text-xs text-emerald-600 mt-0.5">
+              {formatCurrency(success.amount)} was added to account ****{String(success.account?.accountNumber || '').slice(-4)}
+            </p>
+          </div>
+          <button onClick={() => setSuccess(null)} className="ml-auto text-emerald-400 hover:text-emerald-600 text-lg leading-none">×</button>
+        </div>
+      )}
+
+      <Card>
+        <CardHeader title="Make a Deposit" subtitle="Add funds to your account" icon={ArrowDownCircle} />
+
+        <form onSubmit={handleSubmit} className="space-y-5">
+          <Select
+            label="Select Account"
+            value={form.accountId}
+            onChange={(e) => setForm({ ...form, accountId: e.target.value })}
+          >
+            <option value="">— Choose an account —</option>
+            {accounts.map((a) => (
+              <option key={a.id} value={a.id}>
+                ****{String(a.accountNumber || '').slice(-4)} — {formatCurrency(a.balance)} ({a.accountType})
+              </option>
+            ))}
+          </Select>
+
+          {selectedAccount && (
+            <div className="p-4 rounded-xl bg-bank-blue/5 border border-bank-blue/15">
+              <p className="text-xs text-slate-500 mb-1">Current Balance</p>
+              <p className="text-xl font-display font-bold text-bank-blue">{formatCurrency(selectedAccount.balance)}</p>
+            </div>
+          )}
+
+          {/* Quick amounts */}
+          <div>
+            <p className="form-label">Quick Amount</p>
+            <div className="grid grid-cols-3 gap-2">
+              {QUICK_AMOUNTS.map((amt) => (
+                <button key={amt} type="button"
+                  onClick={() => setForm({ ...form, amount: String(amt) })}
+                  className={`py-2 rounded-xl text-sm font-semibold border transition-all duration-150
+                    ${form.amount === String(amt) ? 'bg-bank-blue text-white border-bank-blue' : 'bg-slate-50 text-slate-600 border-slate-200 hover:border-bank-blue hover:text-bank-blue'}`}>
+                  {formatCurrency(amt)}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <Input
+            label="Custom Amount"
+            icon={DollarSign}
+            type="number"
+            placeholder="0.00"
+            min="0.01"
+            step="0.01"
+            value={form.amount}
+            onChange={(e) => setForm({ ...form, amount: e.target.value })}
+          />
+
+          {form.amount && parseFloat(form.amount) > 0 && selectedAccount && (
+            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
+              <div className="flex justify-between text-sm">
+                <span className="text-slate-500">Deposit Amount</span>
+                <span className="font-semibold text-slate-700">{formatCurrency(form.amount)}</span>
+              </div>
+              <div className="flex justify-between text-sm">
+                <span className="text-slate-500">Current Balance</span>
+                <span className="font-semibold text-slate-700">{formatCurrency(selectedAccount.balance)}</span>
+              </div>
+              <div className="border-t border-slate-200 pt-1.5 flex justify-between text-sm">
+                <span className="text-slate-600 font-medium">New Balance</span>
+                <span className="font-bold text-emerald-600">{formatCurrency((selectedAccount.balance ?? 0) + parseFloat(form.amount))}</span>
+              </div>
+            </div>
+          )}
+
+          <Button type="submit" loading={loading} className="w-full" icon={ArrowDownCircle}>
+            {loading ? 'Processing…' : 'Confirm Deposit'}
+          </Button>
+        </form>
+      </Card>
+    </div>
+  )
+}
+
+export default DepositPage
